@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    
+    <!-- PWA Meta Tags -->
+    <meta name="theme-color" content="#1a1a1a">
+    <meta name="description" content="تبدیل صوت به متن فارسی">
+    <meta name="keywords" content="speech to text, فارسی, صوت به متن">
+    
+    <!-- PWA iOS -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="صوت به متن">
+    
+    <!-- PWA General -->
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" href="logo.png">
+    <link rel="apple-touch-icon" href="logo.png">
+    
+    <title>تبدیل صوت به متن</title>
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        body {
+            background: #1a1a1a;
+            min-height: 100vh;
+            color: #fff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 40px 20px;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        
+        .recorder-section {
+            text-align: center;
+            margin-bottom: 40px;
+            margin-top: 60px;
+        }
+        
+        .circle-btn {
+            width: 120px;
+            height: 120px;
+            border-radius: 50%;
+            background: #ff6b6b;
+            border: none;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 15px;
+            transition: all 0.3s ease;
+            position: relative;
+        }
+        
+        .circle-btn:hover {
+            background: #ff5252;
+        }
+        
+        .circle-btn.recording {
+            background: #ff4757;
+        }
+        
+        .voice-pulse {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            background: rgba(255, 107, 107, 0.5);
+            animation: voicePulse 0.5s ease-out;
+            display: none;
+        }
+        
+        .circle-btn.voice-active .voice-pulse {
+            display: block;
+        }
+        
+        @keyframes voicePulse {
+            0% {
+                transform: translate(-50%, -50%) scale(1);
+                opacity: 0.7;
+            }
+            100% {
+                transform: translate(-50%, -50%) scale(1.3);
+                opacity: 0;
+            }
+        }
+        
+        .status {
+            text-align: center;
+            margin: 10px 0;
+            font-size: 1em;
+            color: #ccc;
+            min-height: 20px;
+            font-weight: 400;
+        }
+        
+        .result-section {
+            width: 100%;
+            max-width: 500px;
+        }
+        
+        .result-text {
+            width: 100%;
+            min-height: 120px;
+            padding: 15px;
+            border: 1px solid #444;
+            border-radius: 10px;
+            font-size: 1em;
+            line-height: 1.6;
+            resize: vertical;
+            background: #2d2d2d;
+            color: #fff;
+            font-family: inherit;
+        }
+        
+        .result-text::placeholder {
+            color: #888;
+        }
+        
+        .action-buttons {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            margin-top: 15px;
+        }
+        
+        .action-btn {
+            padding: 8px 20px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 0.9em;
+            transition: all 0.3s ease;
+        }
+        
+        .copy-btn {
+            background: #4CAF50;
+            color: white;
+        }
+        
+        .clear-btn {
+            background: #ff6b6b;
+            color: white;
+        }
+        
+        .action-btn:hover {
+            opacity: 0.9;
+        }
+    </style>
+</head>
+<body>
+    <div class="recorder-section">
+        <button class="circle-btn" id="recordButton">
+            <div class="voice-pulse"></div>
+        </button>
+        <div class="status" id="status">
+            برای شروع ضبط روی دایره کلیک کنید
+        </div>
+    </div>
+    
+    <div class="result-section">
+        <textarea 
+            class="result-text" 
+            id="resultText" 
+            placeholder="متن تبدیل شده در اینجا نمایش داده می‌شود..."
+        ></textarea>
+        
+        <div class="action-buttons">
+            <button class="action-btn copy-btn" id="copyButton">
+                کپی متن
+            </button>
+            <button class="action-btn clear-btn" id="clearButton">
+                پاک کردن
+            </button>
+        </div>
+    </div>
+
+    <script>
+        class PersianSpeechToText {
+            constructor() {
+                this.recognition = null;
+                this.isRecording = false;
+                this.finalTranscript = '';
+                this.tempTranscript = '';
+                this.initializeRecognition();
+                this.setupEventListeners();
+            }
+            
+            initializeRecognition() {
+                if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+                    this.updateUI('مرورگر شما از تشخیص گفتار پشتیبانی نمی‌کند', 'error');
+                    document.getElementById('recordButton').disabled = true;
+                    return;
+                }
+
+                const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+                this.recognition = new SpeechRecognition();
+                
+                this.recognition.lang = 'fa-IR';
+                this.recognition.continuous = true;
+                this.recognition.interimResults = true;
+                this.recognition.maxAlternatives = 3;
+                
+                this.recognition.onstart = () => {
+                    this.isRecording = true;
+                    this.tempTranscript = '';
+                    this.updateUI('🎤 در حال ضبط... برای توقف دوباره کلیک کنید', 'recording');
+                };
+                
+                this.recognition.onresult = (event) => {
+                    this.triggerVoicePulse();
+                    
+                    let sessionText = '';
+                    
+                    for (let i = event.resultIndex; i < event.results.length; i++) {
+                        const transcript = event.results[i][0].transcript;
+                        if (event.results[i].isFinal) {
+                            sessionText += transcript + ' ';
+                        }
+                    }
+                    
+                    if (sessionText) {
+                        this.tempTranscript += sessionText;
+                        this.finalTranscript += sessionText;
+                        this.updateResult();
+                    }
+                };
+                
+                this.recognition.onerror = (event) => {
+                    let errorMessage = 'خطا در تشخیص گفتار';
+                    switch(event.error) {
+                        case 'not-allowed':
+                        case 'permission-denied':
+                            errorMessage = 'دسترسی به میکروفون denied شد';
+                            break;
+                        case 'no-speech':
+                            return;
+                    }
+                    
+                    this.updateUI(errorMessage, 'error');
+                    this.stopRecording();
+                };
+                
+                this.recognition.onend = () => {
+                    if (this.isRecording) {
+                        try {
+                            this.recognition.start();
+                        } catch (error) {
+                            console.log('اتصال مجدد...');
+                        }
+                    }
+                };
+            }
+            
+            setupEventListeners() {
+                document.getElementById('recordButton').addEventListener('click', () => {
+                    if (this.isRecording) {
+                        this.stopRecording();
+                    } else {
+                        this.startRecording();
+                    }
+                });
+                
+                document.getElementById('copyButton').addEventListener('click', () => {
+                    this.copyText();
+                });
+                
+                document.getElementById('clearButton').addEventListener('click', () => {
+                    this.clearText();
+                });
+            }
+            
+            startRecording() {
+                if (this.recognition && !this.isRecording) {
+                    try {
+                        this.tempTranscript = '';
+                        this.recognition.start();
+                    } catch (error) {
+                        this.updateUI('خطا در شروع ضبط', 'error');
+                    }
+                }
+            }
+            
+            stopRecording() {
+                if (this.recognition && this.isRecording) {
+                    try {
+                        this.isRecording = false;
+                        this.recognition.stop();
+                        this.updateUI('ضبط متوقف شد. برای ادامه کلیک کنید', 'stopped');
+                    } catch (error) {
+                        console.error('خطا در توقف ضبط:', error);
+                    }
+                }
+            }
+            
+            triggerVoicePulse() {
+                const circleBtn = document.getElementById('recordButton');
+                circleBtn.classList.add('voice-active');
+                
+                setTimeout(() => {
+                    circleBtn.classList.remove('voice-active');
+                }, 500);
+            }
+            
+            updateResult() {
+                const resultElement = document.getElementById('resultText');
+                if (this.finalTranscript.trim()) {
+                    resultElement.value = this.finalTranscript;
+                }
+            }
+            
+            updateUI(message, type) {
+                const statusElement = document.getElementById('status');
+                const recordButton = document.getElementById('recordButton');
+                
+                statusElement.textContent = message;
+                statusElement.style.color = type === 'error' ? '#ff6b6b' : 
+                                          type === 'success' ? '#4CAF50' : '#ccc';
+                
+                if (type === 'recording') {
+                    recordButton.classList.add('recording');
+                } else {
+                    recordButton.classList.remove('recording');
+                }
+            }
+            
+            copyText() {
+                const resultElement = document.getElementById('resultText');
+                if (!resultElement.value.trim()) {
+                    this.updateUI('متنی برای کپی کردن وجود ندارد', 'error');
+                    return;
+                }
+                
+                navigator.clipboard.writeText(resultElement.value).then(() => {
+                    this.updateUI('متن کپی شد', 'success');
+                }).catch(() => {
+                    resultElement.select();
+                    document.execCommand('copy');
+                    this.updateUI('متن کپی شد', 'success');
+                });
+            }
+            
+            clearText() {
+                document.getElementById('resultText').value = '';
+                this.finalTranscript = '';
+                this.tempTranscript = '';
+                this.updateUI('همه متن پاک شد', 'success');
+            }
+        }
+        
+        // PWA Service Worker Registration
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', function() {
+                navigator.serviceWorker.register('/sw.js')
+                    .then(function(registration) {
+                        console.log('ServiceWorker registration successful');
+                    })
+                    .catch(function(error) {
+                        console.log('ServiceWorker registration failed');
+                    });
+            });
+        }
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            new PersianSpeechToText();
+        });
+    </script>
+</body>
+</html>s
